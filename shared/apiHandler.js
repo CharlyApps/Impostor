@@ -78,13 +78,13 @@ export async function handleApiRequest(request, store) {
     }
 
     if (request.method === "POST" && pathname === "/api/room/create") {
-      const { name } = await readJsonBody(request);
+      const { name, language } = await readJsonBody(request);
       const forcedCode = normalizeRoomCode(
         request.headers.get("x-preselected-code")
       );
 
       if (forcedCode) {
-        const room = createNewRoomState(forcedCode, name);
+        const room = createNewRoomState(forcedCode, name, language);
         const host = room.players[0];
         const created = await store.createRoom(forcedCode, room);
         if (!created.ok) {
@@ -100,7 +100,7 @@ export async function handleApiRequest(request, store) {
 
       for (let attempt = 0; attempt < 10; attempt++) {
         const code = generateRoomCode();
-        const room = createNewRoomState(code, name);
+        const room = createNewRoomState(code, name, language);
         const host = room.players[0];
         const created = await store.createRoom(code, room);
         if (created.ok) {

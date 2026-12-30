@@ -1,4 +1,4 @@
-export const CATEGORIES = [
+export const CATEGORIES_ES = [
   {
     id: "comida",
     label: "🍕 Comida y Antojitos",
@@ -157,11 +157,185 @@ export const CATEGORIES = [
   }
 ];
 
-export function pickRandomWord(categoryId = "all", usedWords = []) {
+export const CATEGORIES_EN = [
+  {
+    id: "comida",
+    label: "🍕 Food & Snacks",
+    words: [
+      "Pizza", "Taco", "Burger", "Sushi", "Ice cream", "Pancakes", "Popcorn",
+      "Chocolate", "Waffle", "Burrito", "Lasagna", "Donut", "Hot dog",
+      "Smoothie", "Guacamole", "Nachos", "Cheesecake", "French fries",
+      "Apple pie", "Lemonade", "Sandwich", "Ramen", "Spaghetti", "Omelette",
+      "Cookie", "Watermelon", "Pineapple", "Strawberry", "Croissant", "Steak",
+      "Milkshake", "Pretzel", "Cupcake", "Cinnamon roll", "Cereal", "Avocado",
+      "Muffin", "Fried chicken", "Macaroni", "Salad"
+    ]
+  },
+  {
+    id: "animales",
+    label: "🐾 Animals",
+    words: [
+      "Elephant", "Giraffe", "Lion", "Dolphin", "Eagle", "Monkey", "Shark",
+      "Parrot", "Bear", "Tiger", "Kangaroo", "Penguin", "Wolf", "Zebra",
+      "Fox", "Owl", "Turtle", "Hippopotamus", "Rhinoceros", "Snake",
+      "Rabbit", "Cat", "Dog", "Horse", "Cow", "Sheep", "Pig",
+      "Chicken", "Duck", "Frog", "Butterfly", "Bee", "Ant", "Octopus",
+      "Whale", "Flamingo", "Koala", "Panda", "Camel", "Squirrel"
+    ]
+  },
+  {
+    id: "lugares",
+    label: "🏖️ Places",
+    words: [
+      "Beach", "Airport", "Hospital", "Movie theater", "Zoo", "Amusement park",
+      "Museum", "Library", "Stadium", "Supermarket", "Lighthouse", "Castle",
+      "Aquarium", "Mall", "Fire station", "Train station", "Bowling alley",
+      "Bakery", "Gym", "Pharmacy", "Park", "School", "Circus", "Restaurant",
+      "Hotel", "Church", "Port", "Station", "Forest", "Mountain",
+      "Volcano", "Cave", "Island", "Market", "Theater", "Bank",
+      "Office", "Laboratory", "Garden", "Swimming pool"
+    ]
+  },
+  {
+    id: "hogar",
+    label: "🏠 Home & Objects",
+    words: [
+      "Sofa", "Refrigerator", "Lamp", "Mirror", "Pillow", "Clock",
+      "Broom", "Frying pan", "Blender", "Microwave", "Television", "Bed",
+      "Table", "Chair", "Window", "Door", "Rug", "Curtain",
+      "Iron", "Washing machine", "Dryer", "Towel", "Bed sheet", "Mattress",
+      "Wardrobe", "Dresser", "Bookshelf", "Vase", "Painting", "Mug",
+      "Glass", "Plate", "Spoon", "Fork", "Knife", "Pot",
+      "Coffee maker", "Toaster", "Fan", "Trash can"
+    ]
+  },
+  {
+    id: "peliculas",
+    label: "🎬 Movies & Characters",
+    words: [
+      "Titanic", "Shrek", "Toy Story", "Spider-Man", "Batman", "Pikachu",
+      "Mario", "The Lion King", "Frozen", "SpongeBob", "Harry Potter",
+      "Darth Vader", "Indiana Jones", "Jurassic Park", "Finding Nemo",
+      "Minions", "Superman", "Iron Man", "Mickey Mouse", "Elsa",
+      "Homer Simpson", "Barbie", "Shaggy", "Scooby-Doo", "Kung Fu Panda",
+      "Avatar", "Moana", "Aladdin", "Cinderella", "Pinocchio",
+      "Peter Pan", "Hulk", "Wonder Woman", "Bugs Bunny", "Sonic",
+      "Godzilla", "Wall-E", "Ratatouille", "Up", "Avengers"
+    ]
+  },
+  {
+    id: "profesiones",
+    label: "👩‍⚕️ Jobs & Professions",
+    words: [
+      "Doctor", "Firefighter", "Police officer", "Teacher", "Astronaut",
+      "Chef", "Pilot", "Dentist", "Veterinarian", "Mechanic", "Carpenter",
+      "Painter", "Musician", "Singer", "Actor", "Dancer", "Photographer",
+      "Architect", "Engineer", "Lawyer", "Judge", "Nurse", "Scientist",
+      "Journalist", "Writer", "Baker", "Mail carrier", "Fisherman",
+      "Farmer", "Gardener", "Electrician", "Plumber", "Waiter", "Cashier",
+      "Taxi driver", "Sailor", "Soldier", "Hairdresser", "Security guard", "Athlete"
+    ]
+  },
+  {
+    id: "deportes",
+    label: "⚽ Sports & Games",
+    words: [
+      "Soccer", "Basketball", "Chess", "Hide and seek", "Bowling",
+      "Monopoly", "Tennis", "Boxing", "Baseball", "Surfing",
+      "Volleyball", "Golf", "Karate", "Ice skating", "Ping pong",
+      "Dodgeball", "Jenga", "Poker", "Archery", "Gymnastics",
+      "Swimming", "Cycling", "Skiing", "Wrestling", "Badminton",
+      "Jump rope", "Tag", "Uno", "Checkers", "Billiards",
+      "Skateboard", "Snowboarding", "Fishing", "Dartboard", "Ball",
+      "Gloves", "Helmet", "Goal", "Medal", "Trophy"
+    ]
+  },
+  {
+    id: "naturaleza",
+    label: "🌋 Nature & Weather",
+    words: [
+      "Volcano", "Rainbow", "Tornado", "Waterfall", "Desert", "Eclipse",
+      "Moon", "Cactus", "Hurricane", "Earthquake", "River", "Lake",
+      "Ocean", "Mountain", "Jungle", "Forest", "Star", "Sun",
+      "Cloud", "Rain", "Snow", "Hail", "Lightning", "Thunder",
+      "Cave", "Island", "Valley", "Canyon", "Glacier", "Coral reef",
+      "Fire", "Earth", "Wind", "Sand", "Rock", "Flower",
+      "Tree", "Leaves", "Root", "Seed"
+    ]
+  },
+  {
+    id: "transporte",
+    label: "🚀 Transport & Travel",
+    words: [
+      "Airplane", "Ship", "Train", "Bicycle", "Helicopter", "Motorcycle",
+      "Bus", "Taxi", "Rocket", "Submarine", "Subway", "Roller skates",
+      "Ambulance", "Police car", "Truck", "Trailer", "Cruise ship", "Yacht",
+      "Hot air balloon", "Funicular", "Cable car", "Wagon", "Canoe",
+      "Motorboat", "Skateboard", "Scooter", "Helmet", "Suitcase", "Backpack",
+      "Passport", "Ticket", "Compass", "Map", "Sailboat", "Tent",
+      "Sleeping bag", "Flashlight", "Camera", "Sunglasses", "Umbrella"
+    ]
+  },
+  {
+    id: "fiesta",
+    label: "🎉 Parties, Music & Holidays",
+    words: [
+      "Guitar", "Drums", "Piano", "Christmas", "Halloween", "Wedding",
+      "Karaoke", "Birthday", "Fireworks", "Concert", "Violin", "Trumpet",
+      "Thanksgiving", "New Year", "Carnival", "Graduation", "Costume",
+      "Piñata", "Confetti", "Balloon", "Microphone", "Saxophone", "Parade",
+      "Campfire", "Valentine", "Easter", "Gift", "Candle", "Disco",
+      "Flute", "Ukulele", "Harp", "Accordion", "Tambourine", "Bouquet",
+      "Toast", "Invitation", "Crown", "Choir", "DJ"
+    ]
+  },
+  {
+    id: "ropa",
+    label: "👟 Clothes & Accessories",
+    words: [
+      "Shirt", "Pants", "Shoes", "Dress", "Skirt", "Jacket",
+      "Coat", "Scarf", "Beanie", "Hat", "Gloves", "Socks",
+      "Sneakers", "Boots", "Sandals", "Tie", "Belt", "Watch",
+      "Glasses", "Handbag", "Backpack", "Wallet", "Ring", "Necklace",
+      "Bracelet", "Earrings", "Pajamas", "Swimsuit", "Suit", "Vest",
+      "Sweater", "Blouse", "Shorts", "T-shirt", "Beret", "Handkerchief",
+      "Raincoat", "Overalls", "Leggings", "Bathrobe"
+    ]
+  },
+  {
+    id: "tecnologia",
+    label: "📱 Tech & Gadgets",
+    words: [
+      "Phone", "Computer", "Television", "Headphones", "Camera",
+      "Tablet", "Smartwatch", "Console", "Robot", "Drone",
+      "Printer", "Antenna", "Satellite", "Battery", "Charger", "Keyboard",
+      "Mouse", "Screen", "Speaker", "Microphone", "Projector", "Router",
+      "Remote control", "Video game", "Antivirus", "Calculator", "Flashlight",
+      "USB flash drive", "Hard drive", "Cable", "Plug", "Switch",
+      "Robotics", "Telescope", "GPS", "Robot vacuum", "Virtual reality",
+      "Laptop", "Smartphone", "Smart TV"
+    ]
+  }
+];
+
+export const CATEGORIES = CATEGORIES_ES;
+
+export const SUPPORTED_LANGUAGES = ["es", "en"];
+
+export function normalizeLanguage(lang) {
+  return String(lang || "").toLowerCase().startsWith("en") ? "en" : "es";
+}
+
+export function getCategories(lang = "es") {
+  return normalizeLanguage(lang) === "en" ? CATEGORIES_EN : CATEGORIES_ES;
+}
+
+export function pickRandomWord(categoryId = "all", usedWords = [], lang = "es") {
+  const sourceCategories = getCategories(lang);
   let candidates = [];
   
   if (categoryId && categoryId !== "all") {
-    const cat = CATEGORIES.find(c => c.id === categoryId);
+    const cat = sourceCategories.find(c => c.id === categoryId);
     if (cat) {
       candidates = cat.words.map(word => ({
         word,
@@ -169,7 +343,7 @@ export function pickRandomWord(categoryId = "all", usedWords = []) {
         categoryLabel: cat.label
       }));
     } else {
-      CATEGORIES.forEach(c => {
+      sourceCategories.forEach(c => {
         c.words.forEach(word => {
           candidates.push({
             word,
@@ -180,7 +354,7 @@ export function pickRandomWord(categoryId = "all", usedWords = []) {
       });
     }
   } else {
-    CATEGORIES.forEach(c => {
+    sourceCategories.forEach(c => {
       c.words.forEach(word => {
         candidates.push({
           word,

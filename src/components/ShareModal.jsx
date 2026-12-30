@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
+import { getTranslations } from '../i18n.js';
 
 export function getInviteUrl(code) {
   if (typeof window === 'undefined' || !code) return '';
@@ -24,11 +25,12 @@ async function copyText(text) {
   document.body.removeChild(textarea);
 }
 
-export function SharePanel({ code, compact = false }) {
+export function SharePanel({ code, compact = false, lang = 'es' }) {
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [linkCopied, setLinkCopied] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
 
+  const tr = getTranslations(lang);
   const inviteUrl = getInviteUrl(code);
 
   useEffect(() => {
@@ -61,8 +63,8 @@ export function SharePanel({ code, compact = false }) {
     if (typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: '🕵️ El Impostor — Únete a mi sala',
-          text: `¡Entra a jugar El Impostor! Código de sala: ${code}`,
+          title: tr.shareTitle,
+          text: tr.shareText(code),
           url: inviteUrl,
         });
         return;
@@ -98,19 +100,17 @@ export function SharePanel({ code, compact = false }) {
         {qrDataUrl ? (
           <img
             src={qrDataUrl}
-            alt={`Código QR para entrar a la sala ${code}`}
+            alt={tr.qrAlt(code)}
             className="qr-image"
             width={220}
             height={220}
           />
         ) : (
-          <div className="qr-placeholder">Generando QR…</div>
+          <div className="qr-placeholder">{tr.qrGenerating}</div>
         )}
       </div>
 
-      <p className="share-instruction">
-        Escanea el QR con la cámara o manda el enlace por WhatsApp:
-      </p>
+      <p className="share-instruction">{tr.shareInstruction}</p>
 
       <div className="share-actions">
         <button
@@ -118,21 +118,21 @@ export function SharePanel({ code, compact = false }) {
           className="btn btn-primary"
           onClick={handleShareLink}
         >
-          {linkCopied ? '✅ ¡Enlace copiado!' : '📤 Compartir enlace'}
+          {linkCopied ? tr.linkCopied : tr.shareLinkBtn}
         </button>
         <button
           type="button"
           className="btn btn-secondary"
           onClick={handleCopyCode}
         >
-          {codeCopied ? '✅ ¡Código copiado!' : '📋 Copiar código'}
+          {codeCopied ? tr.codeCopied : tr.copyCodeBtn}
         </button>
       </div>
     </div>
   );
 }
 
-export default function ShareModal({ code, isOpen, onClose }) {
+export default function ShareModal({ code, isOpen, onClose, lang = 'es' }) {
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e) => {
@@ -143,6 +143,8 @@ export default function ShareModal({ code, isOpen, onClose }) {
   }, [isOpen, onClose]);
 
   if (!isOpen || !code) return null;
+
+  const tr = getTranslations(lang);
 
   return (
     <div
@@ -156,23 +158,24 @@ export default function ShareModal({ code, isOpen, onClose }) {
         <div className="modal-header">
           <div>
             <h2 id="share-modal-title" className="modal-title">
-              📲 Invitar a la Sala
+              {tr.shareModalTitle}
             </h2>
             <p className="modal-subtitle">
-              Sala <strong className="code-highlight">{code}</strong>
+              {tr.shareModalRoomPrefix}{' '}
+              <strong className="code-highlight">{code}</strong>
             </p>
           </div>
           <button
             type="button"
             className="icon-btn"
             onClick={onClose}
-            aria-label="Cerrar ventana"
+            aria-label={tr.closeModalAria}
           >
             ✕
           </button>
         </div>
 
-        <SharePanel code={code} />
+        <SharePanel code={code} lang={lang} />
       </div>
     </div>
   );

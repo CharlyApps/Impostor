@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
+import { getTranslations } from '../i18n.js';
 
-export default function RoleCard({ role, roundNumber, compact = false }) {
+export default function RoleCard({
+  role,
+  roundNumber,
+  compact = false,
+  lang = 'es',
+}) {
   const [revealed, setRevealed] = useState(false);
 
   // Siempre vuelve a ocultarse al iniciar una nueva ronda
@@ -9,6 +15,8 @@ export default function RoleCard({ role, roundNumber, compact = false }) {
   }, [roundNumber]);
 
   if (!role) return null;
+
+  const tr = getTranslations(lang);
 
   const toggleReveal = () => {
     setRevealed((prev) => !prev);
@@ -28,51 +36,47 @@ export default function RoleCard({ role, roundNumber, compact = false }) {
       {!revealed ? (
         <div className="role-card-hidden-body">
           <div className="role-card-title">
-            🔒 Tarjeta Secreta — Ronda #{roundNumber}
+            {tr.roleCardHiddenTitle(roundNumber)}
           </div>
-          <p className="role-card-hint">
-            👆 Toca para ver tu palabra (asegúrate de que nadie vea tu pantalla)
-          </p>
+          <p className="role-card-hint">{tr.roleCardHiddenHint}</p>
         </div>
       ) : (
         <div className="role-card-revealed-body">
           {role.isImpostor ? (
             <>
               <div className="role-badge role-badge-impostor">
-                🕵️ ERES EL IMPOSTOR
+                {tr.roleImpostorBadge}
               </div>
-              <p className="role-subtitle">
-                No tienes la palabra secreta. Escucha las pistas y disimula.
-              </p>
+              <p className="role-subtitle">{tr.roleImpostorSubtitle}</p>
               <div className="role-clue-box">
                 {role.categoryLabel ? (
                   <span>
-                    Pista (Categoría): <strong>{role.categoryLabel}</strong>
+                    {tr.roleCluePrefix} <strong>{role.categoryLabel}</strong>
                   </span>
                 ) : (
-                  <span className="muted-text">
-                    Sin pista de categoría (Modo difícil)
-                  </span>
+                  <span className="muted-text">{tr.roleNoClue}</span>
                 )}
               </div>
             </>
           ) : (
             <>
               <div className="role-badge role-badge-innocent">
-                ✅ ERES INOCENTE
+                {tr.roleInnocentBadge}
               </div>
               {role.categoryLabel && (
                 <div className="role-category-pill">{role.categoryLabel}</div>
               )}
               <div className="role-secret-word-box">
-                <span className="role-secret-label">Palabra secreta:</span>
+                <span className="role-secret-label">
+                  {tr.roleSecretWordLabel}
+                </span>
                 <strong className="role-secret-word">
                   {(role.secretWord || '').toUpperCase()}
                 </strong>
               </div>
             </>
           )}
-          <div className="role-card-hide-hint">🙈 Toca de nuevo para ocultar</div>
+          <div className="role-card-hide-hint">{tr.roleHideHint}</div>
         </div>
       )}
     </button>

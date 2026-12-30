@@ -6,6 +6,13 @@ import {
   joinRoom,
   sendAction,
 } from './api.js';
+import {
+  getTranslations,
+  LANGUAGE_OPTIONS,
+  normalizeLang,
+  readSavedLang,
+  saveUiLang,
+} from './i18n.js';
 import RoleCard from './components/RoleCard.jsx';
 import ShareModal, { SharePanel } from './components/ShareModal.jsx';
 
@@ -87,6 +94,7 @@ export default function App() {
   const initialUrlCode = useMemo(() => readSalaFromUrl(), []);
   const initialSession = useMemo(() => readSavedSession(), []);
 
+  const [uiLang, setUiLang] = useState(() => readSavedLang());
   const [playerName, setPlayerName] = useState(() => readSavedName());
   const [homeTab, setHomeTab] = useState(() =>
     initialUrlCode ? 'join' : 'create'
@@ -114,9 +122,25 @@ export default function App() {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [confirmKickId, setConfirmKickId] = useState(null);
 
+  const lang = room ? normalizeLang(room.settings?.language) : uiLang;
+  const tr = getTranslations(lang);
+
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const pollInFlightRef = useRef(false);
+
+  const handleChangeUiLang = useCallback((nextLang) => {
+    const normalized = normalizeLang(nextLang);
+    setUiLang(normalized);
+    saveUiLang(normalized);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = tr.pageTitle;
+  }, [lang, tr.pageTitle]);
 
   const applyIncomingRoom = useCallback((incoming) => {
     if (!incoming) return;
@@ -159,7 +183,7 @@ export default function App() {
     if (!reconnecting || !initialSession) return;
 
     let cancelled = false;
-    fetchRoom(initialSession)
+    fetchRoom({ ...initialSession, lang: langRef.current })
       .then((data) => {
         if (cancelled) return;
         if (data?.room) {
@@ -170,6 +194,7 @@ export default function App() {
       })
       .catch((err) => {
         if (cancelled) return;
+        const currentTr = getTranslations(langRef.current);
         if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
           saveSession(null);
           if (initialUrlCode) {
@@ -179,16 +204,12 @@ export default function App() {
           } else {
             syncUrlSala('');
           }
-          setErrorMsg(
-            err.message || 'Tu sesión anterior expiró o fuiste desconectado de la sala.'
-          );
+          setErrorMsg(err.message || currentTr.sessionExpiredError);
         } else {
           // Error temporal de red: dejamos los datos listos para entrar manualmente
           setJoinCode(initialSession.code);
           setHomeTab('join');
-          setErrorMsg(
-            'No se pudo reconectar automáticamente. Verifica tu conexión e intenta entrar de nuevo.'
-          );
+          setErrorMsg(currentTr.reconnectFailedError);
         }
       })
       .finally(() => {
@@ -210,7 +231,10 @@ export default function App() {
 
       pollInFlightRef.current = true;
       try {
-        const data = await fetchRoom(activeSession);
+        const data = await fetchRoom({
+          ...activeSession,
+          lang: langRef.current,
+        });
         // Asegurarnos de que el usuario no haya salido mientras la petición estaba en vuelo
         if (
           !sessionRef.current ||
@@ -229,9 +253,8 @@ export default function App() {
           return;
         }
         if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
-          exitRoomLocally(
-            err.message || 'La sala se cerró o ya no estás en la partida.'
-          );
+          const currentTr = getTranslations(langRef.current);
+          exitRoomLocally(err.message || currentTr.roomClosedError);
         }
       } finally {
         pollInFlightRef.current = false;
@@ -283,7 +306,7 @@ export default function App() {
     e.preventDefault();
     const trimmedName = playerName.trim();
     if (!trimmedName) {
-      setErrorMsg('Escribe tu nombre para crear una sala.');
+      setErrorMsg(tr.nameRequiredCreate);
       return;
     }
 
@@ -291,7 +314,7 @@ export default function App() {
     setErrorMsg('');
     try {
       savePlayerName(trimmedName);
-      const data = await createRoom(trimmedName);
+      const data = await createRoom(trimmedName, uiLang);
       enterRoom(
         {
           code: data.code,
@@ -301,7 +324,7 @@ export default function App() {
         data.room
       );
     } catch (err) {
-      setErrorMsg(err.message || 'No se pudo crear la sala.');
+      setErrorMsg(err.message || tr.createFailed);
     } finally {
       setSubmitting(false);
     }
@@ -313,11 +336,11 @@ export default function App() {
     const cleanCode = joinCode.trim().toUpperCase();
 
     if (!trimmedName) {
-      setErrorMsg('Escribe tu nombre para entrar a la sala.');
+      setErrorMsg(tr.nameRequiredJoin);
       return;
     }
     if (!cleanCode) {
-      setErrorMsg('Escribe el código de 4 letras de la sala.');
+      setErrorMsg(tr.codeRequiredJoin);
       return;
     }
 
@@ -335,6 +358,7 @@ export default function App() {
         code: cleanCode,
         name: trimmedName,
         ...reuseSameRoomCredentials,
+        lang: uiLang,
       });
       enterRoom(
         {
@@ -345,7 +369,7 @@ export default function App() {
         data.room
       );
     } catch (err) {
-      setErrorMsg(err.message || 'No se pudo entrar a la sala.');
+      setErrorMsg(err.message || tr.joinFailed);
     } finally {
       setSubmitting(false);
     }
@@ -362,6 +386,7 @@ export default function App() {
         playerToken: session.playerToken,
         action,
         payload,
+        lang: langRef.current,
       });
 
       if (action === 'leave_room' || res?.left) {
@@ -376,13 +401,12 @@ export default function App() {
         exitRoomLocally();
         return;
       }
+      const currentTr = getTranslations(langRef.current);
       if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
-        exitRoomLocally(
-          err.message || 'La sala ya no existe o fuiste desconectado.'
-        );
+        exitRoomLocally(err.message || currentTr.roomGoneError);
         return;
       }
-      setErrorMsg(err.message || 'No se pudo completar la acción.');
+      setErrorMsg(err.message || currentTr.actionFailed);
     } finally {
       setActionBusy(false);
     }
@@ -399,8 +423,8 @@ export default function App() {
   }, [room?.players]);
 
   const getPlayerName = (id) => {
-    if (id === 'skip') return '🤔 Pasar / Nadie';
-    return playerMap.get(id)?.name || 'Jugador';
+    if (id === 'skip') return tr.skipVoteLabel;
+    return playerMap.get(id)?.name || tr.defaultPlayerName;
   };
 
   // Pantalla de carga inicial al reconectar
@@ -409,8 +433,8 @@ export default function App() {
       <div className="app-shell">
         <div className="card center-card">
           <div className="spinner" aria-hidden="true" />
-          <h1 className="app-title">🕵️ El Impostor</h1>
-          <p className="muted-text">Reconectando a tu sala…</p>
+          <h1 className="app-title">{tr.reconnectingTitle}</h1>
+          <p className="muted-text">{tr.reconnectingText}</p>
         </div>
       </div>
     );
@@ -420,20 +444,40 @@ export default function App() {
   if (!room || !session) {
     return (
       <div className="app-shell">
+        <div className="home-lang-bar">
+          <div
+            className="lang-toggle-group"
+            role="group"
+            aria-label={tr.langToggleAria}
+          >
+            {LANGUAGE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`lang-toggle-btn ${uiLang === opt.id ? 'is-active' : ''}`}
+                aria-pressed={uiLang === opt.id}
+                onClick={() => handleChangeUiLang(opt.id)}
+              >
+                {opt.shortLabel}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <header className="home-header">
           <div className="home-logo" aria-hidden="true">
             🕵️
           </div>
-          <h1 className="app-title">El Impostor</h1>
-          <p className="app-tagline">
-            Cada quien en su celular, sin pasarse el teléfono
-          </p>
+          <h1 className="app-title">{tr.appTitle}</h1>
+          <p className="app-tagline">{tr.appTagline}</p>
         </header>
 
         {inviteBannerCode && (
           <div className="banner banner-info">
-            📲 Te invitaron a la sala <strong>{inviteBannerCode}</strong>. Solo
-            escribe tu nombre y toca <strong>Entrar a la Sala</strong>.
+            <span>
+              {tr.inviteBannerPrefix} <strong>{inviteBannerCode}</strong>.{' '}
+              {tr.inviteBannerMiddle} <strong>{tr.inviteBannerCta}</strong>.
+            </span>
           </div>
         )}
 
@@ -444,7 +488,7 @@ export default function App() {
               type="button"
               className="banner-close"
               onClick={() => setErrorMsg('')}
-              aria-label="Cerrar aviso"
+              aria-label={tr.dismissErrorAria}
             >
               ✕
             </button>
@@ -454,13 +498,13 @@ export default function App() {
         <main className="card home-card">
           <div className="field-group">
             <label htmlFor="player-name" className="field-label">
-              Tu nombre
+              {tr.yourNameLabel}
             </label>
             <input
               id="player-name"
               type="text"
               className="text-input"
-              placeholder="Ej. Tío Luis, Sofi, Mamá…"
+              placeholder={tr.yourNamePlaceholder}
               value={playerName}
               onChange={(e) => setPlayerName(e.target.value)}
               maxLength={24}
@@ -468,7 +512,11 @@ export default function App() {
             />
           </div>
 
-          <div className="mode-tabs" role="tablist" aria-label="Modo de entrada">
+          <div
+            className="mode-tabs"
+            role="tablist"
+            aria-label={tr.entryModeAria}
+          >
             <button
               type="button"
               role="tab"
@@ -479,7 +527,7 @@ export default function App() {
                 setErrorMsg('');
               }}
             >
-              Crear Sala Nueva
+              {tr.createTab}
             </button>
             <button
               type="button"
@@ -491,37 +539,65 @@ export default function App() {
                 setErrorMsg('');
               }}
             >
-              Unirse con Código
+              {tr.joinTab}
             </button>
           </div>
 
           {homeTab === 'create' ? (
             <form onSubmit={handleCreateRoom} className="home-form">
-              <p className="helper-text">
-                Crea una sala nueva y comparte el código o QR con tu familia.
-              </p>
+              <div className="field-group">
+                <span className="field-label">{tr.roomLanguageLabel}</span>
+                <div
+                  className="room-lang-selector"
+                  role="group"
+                  aria-label={tr.roomLanguageLabel}
+                >
+                  {LANGUAGE_OPTIONS.map((opt) => {
+                    const isSelected = uiLang === opt.id;
+                    const sub = opt.id === 'es' ? tr.langEsSub : tr.langEnSub;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`lang-pill-btn ${
+                          isSelected ? 'is-selected' : ''
+                        }`}
+                        aria-pressed={isSelected}
+                        onClick={() => handleChangeUiLang(opt.id)}
+                      >
+                        <span className="lang-pill-title">{opt.shortLabel}</span>
+                        <span className="lang-pill-sub">{sub}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <p className="helper-text">{tr.createHelper}</p>
               <button
                 type="submit"
                 className="btn btn-primary btn-block"
                 disabled={submitting}
               >
-                {submitting ? 'Creando sala…' : '🚀 Crear Sala'}
+                {submitting ? tr.creatingRoom : tr.createRoomBtn}
               </button>
             </form>
           ) : (
             <form onSubmit={handleJoinRoom} className="home-form">
               <div className="field-group">
                 <label htmlFor="room-code" className="field-label">
-                  Código de sala
+                  {tr.roomCodeLabel}
                 </label>
                 <input
                   id="room-code"
                   type="text"
                   className="text-input code-input"
-                  placeholder="Ej. K7M4"
+                  placeholder={tr.roomCodePlaceholder}
                   value={joinCode}
                   onChange={(e) =>
-                    setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+                    setJoinCode(
+                      e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')
+                    )
                   }
                   maxLength={6}
                   autoCapitalize="characters"
@@ -534,7 +610,7 @@ export default function App() {
                 className="btn btn-teal btn-block"
                 disabled={submitting}
               >
-                {submitting ? 'Entrando…' : '🚪 Entrar a la Sala'}
+                {submitting ? tr.joiningRoom : tr.joinRoomBtn}
               </button>
             </form>
           )}
@@ -547,28 +623,24 @@ export default function App() {
             onClick={() => setShowRules((prev) => !prev)}
             aria-expanded={showRules}
           >
-            <span>❓ ¿Cómo se juega?</span>
+            <span>{tr.howToPlay}</span>
             <span className="chevron">{showRules ? '▲' : '▼'}</span>
           </button>
 
           {showRules && (
             <ol className="rules-list">
-              <li>
-                <strong>Palabra secreta:</strong> Todos reciben la misma palabra en su
-                celular, menos el <strong>Impostor</strong>.
-              </li>
-              <li>
-                <strong>Pistas por turnos:</strong> En voz alta y en orden, cada quien
-                dice una pista de 1 palabra (sin ser demasiado obvio).
-              </li>
-              <li>
-                <strong>¡A sospechar!</strong> El Impostor intenta disimular que sí
-                sabe de qué hablan usando las pistas de los demás.
-              </li>
-              <li>
-                <strong>Votación:</strong> Cuando terminen de hablar, voten en su
-                celular para descubrir quién es el Impostor.
-              </li>
+              {tr.rules.map((rule, idx) => (
+                <li key={idx}>
+                  <strong>{rule.title}</strong> {rule.body}
+                  {rule.highlight ? (
+                    <>
+                      {' '}
+                      <strong>{rule.highlight}</strong>
+                      {rule.end || ''}
+                    </>
+                  ) : null}
+                </li>
+              ))}
             </ol>
           )}
         </section>
@@ -579,20 +651,39 @@ export default function App() {
   // Datos derivados de la sala
   const { me, players, settings, categories, round, phase } = room;
   const hostPlayer = playerMap.get(room.hostId);
-  const hostName = hostPlayer?.name || 'el anfitrión';
+  const hostName = hostPlayer?.name || tr.defaultHostName;
   const hasAnyScore = players.some((p) => p.score > 0);
   const selectedCategoryObj = categories.find((c) => c.id === settings.category);
   const currentCategoryLabel =
     settings.category === 'all'
-      ? '🎲 Todas las categorías (Sorpresa)'
+      ? tr.allCategoriesLabel
       : selectedCategoryObj?.label || settings.category;
+  const roomLangOption =
+    LANGUAGE_OPTIONS.find((opt) => opt.id === lang) || LANGUAGE_OPTIONS[0];
+
+  const getRevealBannerTitle = () => {
+    if (round.result?.reason === 'impostor_left') {
+      return tr.bannerImpostorLeft;
+    }
+    if (round.result?.mode === 'vote') {
+      const isPlural = (round.impostorIds || []).length > 1;
+      if (round.result.caught) {
+        return isPlural ? tr.bannerCaughtPlural : tr.bannerCaughtSingular;
+      }
+      return isPlural ? tr.bannerEscapedPlural : tr.bannerEscapedSingular;
+    }
+    return tr.bannerManualReveal;
+  };
 
   return (
     <div className="app-shell">
       {/* Barra superior de la sala */}
       <header className="room-topbar">
         <div className="room-pill">
-          <span className="room-pill-label">SALA:</span>
+          <span className="room-lang-flag" aria-hidden="true">
+            {roomLangOption.flag}
+          </span>
+          <span className="room-pill-label">{tr.roomPrefix}</span>
           <strong className="room-pill-code">{room.code}</strong>
         </div>
 
@@ -602,7 +693,7 @@ export default function App() {
             className="btn btn-sm btn-secondary"
             onClick={() => setShareModalOpen(true)}
           >
-            📲 Invitar
+            {tr.inviteBtn}
           </button>
           <button
             type="button"
@@ -610,7 +701,7 @@ export default function App() {
             onClick={() => runAction('leave_room')}
             disabled={actionBusy}
           >
-            Salir
+            {tr.leaveBtn}
           </button>
         </div>
       </header>
@@ -622,7 +713,7 @@ export default function App() {
             type="button"
             className="banner-close"
             onClick={() => setErrorMsg('')}
-            aria-label="Cerrar aviso"
+            aria-label={tr.dismissErrorAria}
           >
             ✕
           </button>
@@ -635,7 +726,7 @@ export default function App() {
           <section className="card lobby-code-card">
             <div className="lobby-code-top">
               <div>
-                <span className="section-eyebrow">Código de la sala</span>
+                <span className="section-eyebrow">{tr.roomCodeEyebrow}</span>
                 <div className="big-room-code">{room.code}</div>
               </div>
               <button
@@ -643,15 +734,17 @@ export default function App() {
                 className="btn btn-sm btn-secondary"
                 onClick={() => setShareModalOpen(true)}
               >
-                📲 Invitar / QR
+                {tr.inviteQrBtn}
               </button>
             </div>
-            <SharePanel code={room.code} compact />
+            <SharePanel code={room.code} compact lang={lang} />
           </section>
 
           <section className="card">
             <div className="card-header-row">
-              <h2 className="section-title">Jugadores ({players.length})</h2>
+              <h2 className="section-title">
+                {tr.playersHeading(players.length)}
+              </h2>
               {me.isHost && hasAnyScore && (
                 <button
                   type="button"
@@ -659,7 +752,7 @@ export default function App() {
                   onClick={() => runAction('reset_scores')}
                   disabled={actionBusy}
                 >
-                  Reiniciar puntos
+                  {tr.resetScoresBtn}
                 </button>
               )}
             </div>
@@ -673,16 +766,18 @@ export default function App() {
                     <div className="player-info">
                       <span className="player-name">{p.name}</span>
                       {p.isHost && (
-                        <span className="badge badge-host" title="Anfitrión">
-                          👑 Anfitrión
+                        <span className="badge badge-host" title={tr.hostBadge}>
+                          {tr.hostBadge}
                         </span>
                       )}
-                      {isMe && <span className="badge badge-me">Tú</span>}
+                      {isMe && <span className="badge badge-me">{tr.youBadge}</span>}
                     </div>
 
                     <div className="player-right">
                       {hasAnyScore && (
-                        <span className="score-pill">{p.score} pts</span>
+                        <span className="score-pill">
+                          {tr.pointsUnit(p.score)}
+                        </span>
                       )}
                       {me.isHost && !isMe && (
                         <button
@@ -699,16 +794,16 @@ export default function App() {
                           disabled={actionBusy}
                           aria-label={
                             isConfirmingKick
-                              ? `Confirmar sacar a ${p.name}`
-                              : `Sacar a ${p.name}`
+                              ? tr.confirmKickAria(p.name)
+                              : tr.kickAria(p.name)
                           }
                           title={
                             isConfirmingKick
-                              ? 'Toca otra vez para sacar'
-                              : `Sacar a ${p.name}`
+                              ? tr.confirmKickTitle
+                              : tr.kickTitle(p.name)
                           }
                         >
-                          {isConfirmingKick ? '¿Sacar?' : '✕'}
+                          {isConfirmingKick ? tr.kickConfirmBtn : '✕'}
                         </button>
                       )}
                     </div>
@@ -719,18 +814,48 @@ export default function App() {
           </section>
 
           <section className="card">
-            <h2 className="section-title">Configuración de la partida</h2>
+            <h2 className="section-title">{tr.settingsHeading}</h2>
 
             {me.isHost ? (
               <div className="settings-stack">
                 <div className="setting-block">
-                  <span className="field-label">Impostores</span>
+                  <span className="field-label">{tr.lobbyLanguageLabel}</span>
+                  <div
+                    className="room-lang-selector"
+                    role="group"
+                    aria-label={tr.lobbyLanguageLabel}
+                  >
+                    {LANGUAGE_OPTIONS.map((opt) => {
+                      const isSelected = lang === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`lang-pill-btn is-compact ${
+                            isSelected ? 'is-selected' : ''
+                          }`}
+                          aria-pressed={isSelected}
+                          disabled={actionBusy}
+                          onClick={() => {
+                            if (!isSelected) {
+                              runAction('update_settings', {
+                                ...settings,
+                                language: opt.id,
+                              });
+                            }
+                          }}
+                        >
+                          <span className="lang-pill-title">{opt.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="setting-block">
+                  <span className="field-label">{tr.impostorsLabel}</span>
                   <div className="impostor-options">
-                    {[
-                      { count: 1, hint: 'Clásico' },
-                      { count: 2, hint: 'Ideal 5+' },
-                      { count: 3, hint: 'Ideal 7+' },
-                    ].map(({ count, hint }) => (
+                    {[1, 2, 3].map((count) => (
                       <button
                         key={count}
                         type="button"
@@ -746,7 +871,7 @@ export default function App() {
                         }
                       >
                         <strong>{count}</strong>
-                        <span>{hint}</span>
+                        <span>{tr.impostorHints[count]}</span>
                       </button>
                     ))}
                   </div>
@@ -754,7 +879,7 @@ export default function App() {
 
                 <div className="setting-block">
                   <label htmlFor="category-select" className="field-label">
-                    Categoría
+                    {tr.categoryLabel}
                   </label>
                   <select
                     id="category-select"
@@ -768,7 +893,7 @@ export default function App() {
                       })
                     }
                   >
-                    <option value="all">🎲 Todas las categorías (Sorpresa)</option>
+                    <option value="all">{tr.allCategoriesLabel}</option>
                     {categories.map((cat) => (
                       <option key={cat.id} value={cat.id}>
                         {cat.label}
@@ -778,9 +903,7 @@ export default function App() {
                 </div>
 
                 <div className="setting-block">
-                  <span className="field-label">
-                    Dar categoría como pista al Impostor
-                  </span>
+                  <span className="field-label">{tr.showCategoryLabel}</span>
                   <button
                     type="button"
                     role="switch"
@@ -798,8 +921,8 @@ export default function App() {
                   >
                     <span className="toggle-label">
                       {settings.showCategoryToImpostor
-                        ? 'Sí (Recomendado)'
-                        : 'No (Modo difícil)'}
+                        ? tr.yesRecommended
+                        : tr.noHardMode}
                     </span>
                     <span className="toggle-track" aria-hidden="true">
                       <span className="toggle-thumb" />
@@ -809,16 +932,16 @@ export default function App() {
               </div>
             ) : (
               <div className="readonly-settings">
+                <div className="readonly-pill">{roomLangOption.shortLabel}</div>
                 <div className="readonly-pill">
-                  🕵️ {settings.impostorCount}{' '}
-                  {settings.impostorCount === 1 ? 'Impostor' : 'Impostores'}
+                  {tr.impostorCountReadonly(settings.impostorCount)}
                 </div>
                 <div className="readonly-pill">{currentCategoryLabel}</div>
                 <div className="readonly-pill">
-                  Pista al Impostor:{' '}
+                  {tr.impostorHintReadonlyPrefix}{' '}
                   {settings.showCategoryToImpostor
-                    ? 'Sí (Recomendado)'
-                    : 'No (Modo difícil)'}
+                    ? tr.yesRecommended
+                    : tr.noHardMode}
                 </div>
               </div>
             )}
@@ -832,17 +955,18 @@ export default function App() {
                 disabled={players.length < 3 || actionBusy}
                 onClick={() => runAction('start_round')}
               >
-                🚀 Iniciar Partida
+                {tr.startGameBtn}
               </button>
               {players.length < 3 && (
                 <p className="cta-hint">
-                  Faltan {3 - players.length} jugador(es) (mínimo 3)
+                  {tr.needMorePlayers(3 - players.length)}
                 </p>
               )}
             </div>
           ) : (
             <div className="card waiting-card">
-              ⏳ Esperando a que <strong>{hostName}</strong> inicie la partida…
+              {tr.waitingForHostPrefix} <strong>{hostName}</strong>{' '}
+              {tr.waitingForHostSuffix}
             </div>
           )}
         </div>
@@ -852,27 +976,23 @@ export default function App() {
       {phase === 'playing' && round && (
         <div className="stack">
           <div className="round-status-bar">
-            <span className="round-chip">Ronda #{round.number}</span>
+            <span className="round-chip">{tr.roundChip(round.number)}</span>
             <span className="impostor-count-chip">
-              Hay {round.impostorCountActual}{' '}
-              {round.impostorCountActual === 1 ? 'impostor' : 'impostores'} entre
-              ustedes
+              {tr.impostorsAmongYou(round.impostorCountActual)}
             </span>
           </div>
 
           {!me.inCurrentRound ? (
-            <div className="card spectator-card">
-              ⏳ Entraste cuando esta ronda ya había empezado. ¡En la siguiente
-              ronda entras automáticamente!
-            </div>
+            <div className="card spectator-card">{tr.spectatorPlaying}</div>
           ) : (
-            <RoleCard role={me.role} roundNumber={round.number} />
+            <RoleCard role={me.role} roundNumber={round.number} lang={lang} />
           )}
 
           <section className="card">
-            <h2 className="section-title">Orden para decir pistas</h2>
+            <h2 className="section-title">{tr.turnOrderHeading}</h2>
             <div className="starting-banner">
-              🗣️ Empieza: <strong>{getPlayerName(round.startingPlayerId)}</strong>
+              {tr.startingPlayerLabel}{' '}
+              <strong>{getPlayerName(round.startingPlayerId)}</strong>
             </div>
 
             <ol className="turn-order-list">
@@ -888,15 +1008,13 @@ export default function App() {
                   >
                     <span className="turn-index">{idx + 1}.</span>
                     <span className="turn-name">{getPlayerName(pid)}</span>
-                    {isMe && <span className="turn-me-tag">(Tú)</span>}
+                    {isMe && <span className="turn-me-tag">{tr.youParen}</span>}
                   </li>
                 );
               })}
             </ol>
 
-            <p className="helper-text">
-              Cada quien dice una pista de 1 palabra en voz alta siguiendo el orden.
-            </p>
+            <p className="helper-text">{tr.turnOrderHelper}</p>
           </section>
 
           {me.isHost ? (
@@ -907,7 +1025,7 @@ export default function App() {
                 disabled={actionBusy}
                 onClick={() => runAction('start_voting')}
               >
-                🗳️ Iniciar Votación en celulares
+                {tr.startVotingBtn}
               </button>
               <button
                 type="button"
@@ -915,15 +1033,12 @@ export default function App() {
                 disabled={actionBusy}
                 onClick={() => runAction('reveal_round')}
               >
-                👁️ Revelar Impostor directo
+                {tr.revealNowBtn}
               </button>
-              <p className="cta-hint">Por si ya votaron hablando en persona</p>
+              <p className="cta-hint">{tr.revealNowHint}</p>
             </div>
           ) : (
-            <div className="card waiting-card">
-              💬 Den sus pistas en voz alta. El anfitrión abrirá la votación cuando
-              terminen.
-            </div>
+            <div className="card waiting-card">{tr.waitingPlaying}</div>
           )}
         </div>
       )}
@@ -932,19 +1047,26 @@ export default function App() {
       {phase === 'voting' && round && (
         <div className="stack">
           <div className="round-status-bar">
-            <span className="round-chip">Ronda #{round.number}</span>
-            <span className="impostor-count-chip">Votación secreta</span>
+            <span className="round-chip">{tr.roundChip(round.number)}</span>
+            <span className="impostor-count-chip">{tr.secretVotingChip}</span>
           </div>
 
           {me.inCurrentRound && (
-            <RoleCard role={me.role} roundNumber={round.number} compact />
+            <RoleCard
+              role={me.role}
+              roundNumber={round.number}
+              compact
+              lang={lang}
+            />
           )}
 
           <section className="card">
             <div className="voting-progress-header">
               <h2 className="section-title">
-                🗳️ Votación secreta: {(round.votedPlayerIds || []).length} de{' '}
-                {(round.activePlayerIds || []).length} han votado
+                {tr.votingProgress(
+                  (round.votedPlayerIds || []).length,
+                  (round.activePlayerIds || []).length
+                )}
               </h2>
             </div>
 
@@ -966,7 +1088,7 @@ export default function App() {
 
           {me.inCurrentRound ? (
             <section className="card">
-              <h2 className="section-title">¿Quién crees que es el Impostor?</h2>
+              <h2 className="section-title">{tr.whoIsImpostorHeading}</h2>
               <div className="vote-list">
                 {(round.activePlayerIds || [])
                   .filter((pid) => pid !== me.id)
@@ -984,7 +1106,7 @@ export default function App() {
                       >
                         <span className="vote-btn-name">{getPlayerName(pid)}</span>
                         <span className="vote-btn-status">
-                          {isSelected ? 'Tu voto ✓' : 'Votar'}
+                          {isSelected ? tr.yourVoteCheck : tr.voteBtn}
                         </span>
                       </button>
                     );
@@ -998,22 +1120,17 @@ export default function App() {
                   disabled={actionBusy}
                   onClick={() => runAction('cast_vote', { targetId: 'skip' })}
                 >
-                  <span className="vote-btn-name">🤔 Pasar / Nadie</span>
+                  <span className="vote-btn-name">{tr.skipVoteLabel}</span>
                   <span className="vote-btn-status">
-                    {me.myVote === 'skip' ? 'Tu voto ✓' : 'Pasar'}
+                    {me.myVote === 'skip' ? tr.yourVoteCheck : tr.skipBtn}
                   </span>
                 </button>
               </div>
 
-              <p className="helper-text">
-                Tu voto es secreto. Puedes cambiarlo hasta que voten todos.
-              </p>
+              <p className="helper-text">{tr.votingHelper}</p>
             </section>
           ) : (
-            <div className="card spectator-card">
-              ⏳ Entraste cuando esta ronda ya había empezado. ¡En la siguiente
-              ronda podrás votar!
-            </div>
+            <div className="card spectator-card">{tr.spectatorVoting}</div>
           )}
 
           {me.isHost && (
@@ -1023,7 +1140,7 @@ export default function App() {
               disabled={actionBusy}
               onClick={() => runAction('reveal_round')}
             >
-              👁️ Cerrar votación y revelar
+              {tr.closeVotingBtn}
             </button>
           )}
         </div>
@@ -1041,25 +1158,13 @@ export default function App() {
                 : 'is-manual'
             }`}
           >
-            <div className="reveal-banner-title">
-              {round.result?.reason === 'impostor_left'
-                ? '🚪 ¡El Impostor salió de la sala!'
-                : round.result?.mode === 'vote'
-                  ? round.result.caught
-                    ? (round.impostorIds || []).length > 1
-                      ? '🎉 ¡Atraparon a los Impostores!'
-                      : '🎉 ¡Atraparon al Impostor!'
-                    : (round.impostorIds || []).length > 1
-                      ? '😈 ¡Los Impostores engañaron a todos!'
-                      : '😈 ¡El Impostor engañó a todos!'
-                  : '🎭 ¡Identidad Revelada!'}
-            </div>
+            <div className="reveal-banner-title">{getRevealBannerTitle()}</div>
 
             <div className="reveal-block">
               <span className="reveal-label">
                 {(round.impostorIds || []).length > 1
-                  ? 'Los Impostores eran:'
-                  : 'El Impostor era:'}
+                  ? tr.impostorsWereLabel
+                  : tr.impostorWasLabel}
               </span>
               <div className="impostor-reveal-list">
                 {(round.impostorIds || []).map((impId, idx) => (
@@ -1071,7 +1176,7 @@ export default function App() {
             </div>
 
             <div className="reveal-word-card">
-              <span className="reveal-label">La Palabra Secreta era:</span>
+              <span className="reveal-label">{tr.secretWordWasLabel}</span>
               <strong className="reveal-secret-word">
                 {(round.secretWord || '').toUpperCase()}
               </strong>
@@ -1083,7 +1188,7 @@ export default function App() {
 
           {round.votes && Object.keys(round.votes).length > 0 && (
             <section className="card">
-              <h2 className="section-title">Resumen de votos</h2>
+              <h2 className="section-title">{tr.voteSummaryHeading}</h2>
 
               {round.result?.tally && (
                 <div className="tally-list">
@@ -1099,9 +1204,7 @@ export default function App() {
                           className={`tally-row ${isMostVoted ? 'is-top' : ''}`}
                         >
                           <span>{getPlayerName(targetId)}</span>
-                          <strong>
-                            {count} {count === 1 ? 'voto' : 'votos'}
-                          </strong>
+                          <strong>{tr.voteCount(count)}</strong>
                         </div>
                       );
                     })}
@@ -1121,7 +1224,7 @@ export default function App() {
           )}
 
           <section className="card">
-            <h2 className="section-title">🏆 Tabla de Puntos</h2>
+            <h2 className="section-title">{tr.scoreboardHeading}</h2>
             <ul className="leaderboard-list">
               {[...players]
                 .sort((a, b) => b.score - a.score)
@@ -1136,14 +1239,18 @@ export default function App() {
                       <div className="leaderboard-left">
                         <span className="rank-num">{idx + 1}.</span>
                         <span className="player-name">{p.name}</span>
-                        {isMe && <span className="badge badge-me">Tú</span>}
+                        {isMe && (
+                          <span className="badge badge-me">{tr.youBadge}</span>
+                        )}
                         {wasImpostor && (
                           <span className="badge badge-impostor-mini">
-                            🕵️ Impostor
+                            {tr.impostorMiniBadge}
                           </span>
                         )}
                       </div>
-                      <strong className="score-pill">{p.score} pts</strong>
+                      <strong className="score-pill">
+                        {tr.pointsUnit(p.score)}
+                      </strong>
                     </li>
                   );
                 })}
@@ -1158,7 +1265,7 @@ export default function App() {
                 disabled={actionBusy}
                 onClick={() => runAction('start_round')}
               >
-                🔄 Siguiente Ronda (Nueva palabra)
+                {tr.nextRoundBtn}
               </button>
               <button
                 type="button"
@@ -1166,13 +1273,11 @@ export default function App() {
                 disabled={actionBusy}
                 onClick={() => runAction('back_to_lobby')}
               >
-                ⚙️ Ajustes / Volver a la Sala
+                {tr.backToLobbyBtn}
               </button>
             </div>
           ) : (
-            <div className="card waiting-card">
-              ⏳ Esperando a que el anfitrión inicie la siguiente ronda…
-            </div>
+            <div className="card waiting-card">{tr.waitingNextRound}</div>
           )}
         </div>
       )}
@@ -1181,6 +1286,7 @@ export default function App() {
         code={room.code}
         isOpen={shareModalOpen}
         onClose={() => setShareModalOpen(false)}
+        lang={lang}
       />
     </div>
   );

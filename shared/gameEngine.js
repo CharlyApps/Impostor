@@ -1,4 +1,4 @@
-import { CATEGORIES, pickRandomWord } from "./words.js";
+import { getCategories, normalizeLanguage, pickRandomWord } from "./words.js";
 
 const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ROOM_STALE_MS = 24 * 60 * 60 * 1000;
@@ -93,14 +93,19 @@ export function normalizeRoomCode(code) {
 /**
  * Sanitizes and validates a player's display name.
  */
-export function sanitizePlayerName(name) {
+export function sanitizePlayerName(name, lang = "es") {
   const clean = String(name || "")
     .trim()
     .replace(/\s+/g, " ")
     .slice(0, 20)
     .trim();
   if (!clean) {
-    throw new HttpError(400, "Escribe tu nombre para continuar.");
+    throw new HttpError(
+      400,
+      normalizeLanguage(lang) === "en"
+        ? "Please enter your name to continue."
+        : "Escribe tu nombre para continuar."
+    );
   }
   return clean;
 }
@@ -201,8 +206,9 @@ export async function mutateRoom(store, code, mutatorFn, maxRetries = 6) {
 /**
  * Builds the initial state for a newly created room.
  */
-export function createNewRoomState(code, hostName) {
-  const cleanName = sanitizePlayerName(hostName);
+export function createNewRoomState(code, hostName, language = "es") {
+  const lang = normalizeLanguage(language);
+  const cleanName = sanitizePlayerName(hostName, lang);
   const now = Date.now();
   const hostPlayer = {
     id: generatePlayerId(),
@@ -220,6 +226,7 @@ export function createNewRoomState(code, hostName) {
     hostId: hostPlayer.id,
     phase: "lobby",
     settings: {
+      language: lang,
       impostorCount: 1,
       category: "all",
       showCategoryToImpostor: true,
@@ -234,13 +241,14 @@ export function createNewRoomState(code, hostName) {
  * Adds a new player or reconnects an existing player in any phase.
  */
 export function joinRoomState(room, { name, playerId, playerToken }) {
+  const lang = normalizeLanguage(room.settings?.language);
   if (playerId && playerToken) {
     const existing = room.players.find(
       (p) => p.id === playerId && p.token === playerToken
     );
     if (existing) {
       if (name && String(name).trim()) {
-        const cleanName = sanitizePlayerName(name);
+        const cleanName = sanitizePlayerName(name, lang);
         existing.name = disambiguateName(cleanName, room.players, existing.id);
       }
       return {
@@ -251,9 +259,14 @@ export function joinRoomState(room, { name, playerId, playerToken }) {
     }
   }
 
-  const cleanName = sanitizePlayerName(name);
+  const cleanName = sanitizePlayerName(name, lang);
   if (room.players.length >= MAX_PLAYERS) {
-    throw new HttpError(400, "La sala está llena (máximo 25 jugadores).");
+    throw new HttpError(
+      400,
+      lang === "en"
+        ? "This room is full (maximum 25 players)."
+        : "La sala está llena (máximo 25 jugadores)."
+    );
   }
 
   const uniqueName = disambiguateName(cleanName, room.players);
@@ -390,23 +403,42 @@ function cleanupRemovedPlayerFromRound(room, removedId) {
  * Validates player authorization and applies a game action to the room state.
  */
 export function applyRoomAction(room, { playerId, playerToken, action, payload }) {
+  const lang = normalizeLanguage(room.settings?.language);
+  const msg = (es, en) => (lang === "en" ? en : es);
+
   const actor = room.players.find(
     (p) => p.id === playerId && p.token === playerToken
   );
   if (!actor) {
-    throw new HttpError(403, "Tu sesión en esta sala terminó o fuiste removido.");
+    throw new HttpError(
+      403,
+      msg(
+        "Tu sesión en esta sala terminó o fuiste removido.",
+        "Your session in this room ended or you were removed."
+      )
+    );
   }
 
   const isHost = room.hostId === actor.id;
   const requireHost = () => {
     if (!isHost) {
-      throw new HttpError(403, "Solo el anfitrión puede hacer esto.");
+      throw new HttpError(
+        403,
+        msg(
+          "Solo el anfitrión puede hacer esto.",
+          "Only the host can do this."
+        )
+      );
     }
   };
 
   switch (action) {
     case "update_settings": {
       requireHost();
+      if (payload?.language !== undefined) {
+        room.settings.language = normalizeLanguage(payload.language);
+      }
+      const activeCategories = getCategories(room.settings.language);
       if (payload?.impostorCount !== undefined) {
         const parsed = Number(payload.impostorCount);
         const count = Number.isFinite(parsed) ? Math.trunc(parsed) : 1;
@@ -415,7 +447,7 @@ export function applyRoomAction(room, { playerId, playerToken, action, payload }
       if (payload?.category !== undefined) {
         const validCategory =
           payload.category === "all" ||
-          CATEGORIES.some((c) => c.id === payload.category);
+          activeCategories.some((c) => c.id === payload.category);
         room.settings.category = validCategory ? payload.category : "all";
       }
       if (payload?.showCategoryToImpostor !== undefined) {
@@ -429,10 +461,21 @@ export function applyRoomAction(room, { playerId, playerToken, action, payload }
     case "start_round": {
       requireHost();
       if (room.players.length < 3) {
-        throw new HttpError(400, "Se necesitan al menos 3 jugadores para iniciar.");
+        throw new HttpError(
+          400,
+          msg(
+            "Se necesitan al menos 3 jugadores para iniciar.",
+            "At least 3 players are needed to start."
+          )
+        );
       }
 
-      const picked = pickRandomWord(room.settings.category, room.usedWords || []);
+      const roundLang = normalizeLanguage(room.settings?.language);
+      const picked = pickRandomWord(
+        room.settings.category,
+        room.usedWords || [],
+        roundLang
+      );
       if (picked.resetUsed) {
         room.usedWords = [picked.word];
       } else {
@@ -487,24 +530,36 @@ export function applyRoomAction(room, { playerId, playerToken, action, payload }
 
     case "cast_vote": {
       if (room.phase !== "voting" || !room.round) {
-        throw new HttpError(400, "La votación no está activa.");
+        throw new HttpError(
+          400,
+          msg("La votación no está activa.", "Voting is not active.")
+        );
       }
       if (!room.round.activePlayerIds.includes(actor.id)) {
         throw new HttpError(
           400,
-          "Entraste con la ronda empezada; podrás votar en la siguiente ronda."
+          msg(
+            "Entraste con la ronda empezada; podrás votar en la siguiente ronda.",
+            "You joined after this round started; you can vote in the next round."
+          )
         );
       }
 
       const targetId = payload?.targetId;
       if (targetId === actor.id) {
-        throw new HttpError(400, "No puedes votar por ti mismo.");
+        throw new HttpError(
+          400,
+          msg("No puedes votar por ti mismo.", "You cannot vote for yourself.")
+        );
       }
       if (
         targetId !== "skip" &&
         !room.round.activePlayerIds.includes(targetId)
       ) {
-        throw new HttpError(400, "Jugador inválido para votar.");
+        throw new HttpError(
+          400,
+          msg("Jugador inválido para votar.", "Invalid player to vote for.")
+        );
       }
 
       room.round.votes[actor.id] = targetId;
@@ -658,13 +713,23 @@ export function sanitizeRoomForPlayer(room, playerId, playerToken) {
       }
     : null;
 
+  const roomLang = normalizeLanguage(room.settings?.language);
+  const normalizedSettings = {
+    language: roomLang,
+    ...room.settings,
+  };
+  normalizedSettings.language = roomLang;
+
   return {
     code: room.code,
     version: room.version,
     hostId: room.hostId,
     phase: room.phase,
-    settings: room.settings,
-    categories: CATEGORIES.map((c) => ({ id: c.id, label: c.label })),
+    settings: normalizedSettings,
+    categories: getCategories(roomLang).map((c) => ({
+      id: c.id,
+      label: c.label,
+    })),
     players,
     me,
     round,

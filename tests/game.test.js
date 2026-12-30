@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { CATEGORIES, pickRandomWord } from "../shared/words.js";
+import {
+  CATEGORIES,
+  CATEGORIES_EN,
+  CATEGORIES_ES,
+  getCategories,
+  pickRandomWord,
+} from "../shared/words.js";
 import { InMemoryRoomStore } from "../shared/gameEngine.js";
 import { handleApiRequest } from "../shared/apiHandler.js";
 
@@ -534,5 +540,74 @@ describe("6. Host transfer & player removal", () => {
       mostVotedIds: [],
       tally: {},
     });
+  });
+});
+
+describe("7. Bilingual support (Spanish & English)", () => {
+  it("contains 12 matching English categories with >= 36 unique English words each", () => {
+    expect(CATEGORIES_EN).toHaveLength(12);
+    expect(CATEGORIES_EN.map((c) => c.id)).toEqual(
+      CATEGORIES_ES.map((c) => c.id)
+    );
+    for (const cat of CATEGORIES_EN) {
+      expect(cat.label).toBeTruthy();
+      const unique = new Set(cat.words.map((w) => w.trim().toLowerCase()));
+      expect(unique.size).toBeGreaterThanOrEqual(36);
+    }
+  });
+
+  it("creates an English room, deals English words, and allows switching room language", async () => {
+    const store = new InMemoryRoomStore();
+    const createRes = await apiCall(store, "POST", "/api/room/create", {
+      name: "Charlie",
+      language: "en",
+    });
+    expect(createRes.status).toBe(200);
+    expect(createRes.data.room.settings.language).toBe("en");
+    expect(createRes.data.room.categories[0].label).toBe(
+      getCategories("en")[0].label
+    );
+
+    const host = {
+      id: createRes.data.playerId,
+      token: createRes.data.playerToken,
+    };
+    const code = createRes.data.code;
+    await joinRoom(store, code, "Sarah");
+    await joinRoom(store, code, "Mike");
+
+    await doAction(store, code, host, "update_settings", {
+      category: "animales",
+    });
+    const startEn = await doAction(store, code, host, "start_round");
+    expect(startEn.status).toBe(200);
+
+    const players = [];
+    for (const p of startEn.data.room.players) {
+      if (p.id === host.id) players.push(host);
+    }
+    const raw = await store.getRoom(code);
+    const enAnimalWords = new Set(
+      CATEGORIES_EN.find((c) => c.id === "animales").words.map((w) =>
+        w.toLowerCase()
+      )
+    );
+    expect(enAnimalWords.has(raw.room.round.secretWord.toLowerCase())).toBe(
+      true
+    );
+    expect(raw.room.round.categoryLabel).toBe(
+      CATEGORIES_EN.find((c) => c.id === "animales").label
+    );
+
+    // Switch room back to Spanish in lobby
+    await doAction(store, code, host, "back_to_lobby");
+    const switchEs = await doAction(store, code, host, "update_settings", {
+      language: "es",
+    });
+    expect(switchEs.status).toBe(200);
+    expect(switchEs.data.room.settings.language).toBe("es");
+    expect(switchEs.data.room.categories[0].label).toBe(
+      getCategories("es")[0].label
+    );
   });
 });
