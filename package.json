@@ -1,0 +1,25 @@
+{
+  "name": "el-impostor-familiar",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "deploy:cloudflare": "npm run build && npx wrangler deploy",
+    "deploy:netlify": "npm run build && npx netlify-cli deploy --prod"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.15",
+    "qrcode": "^1.5.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.7"
+  }
+}
